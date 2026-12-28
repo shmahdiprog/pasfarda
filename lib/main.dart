@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 const cats = [
   ('کلاس', Color(0xFF8AB4FF), Icons.school_outlined),
@@ -48,7 +49,9 @@ void main() => runApp(MaterialApp(
       theme: ThemeData(
           brightness: Brightness.dark,
           colorSchemeSeed: const Color(0xFF3B7BFF),
-          scaffoldBackgroundColor: const Color(0xFF121422)),
+          scaffoldBackgroundColor: const Color(0xFF121422),
+          textTheme: GoogleFonts.vazirmatnTextTheme(
+              ThemeData(brightness: Brightness.dark).textTheme)),
       home: const Home(),
     ));
 
