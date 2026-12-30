@@ -9,24 +9,18 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
-      - run: flutter create --platforms=android --org ir.personal .
-      - name: Set app name and launcher icon
+      - name: Decode binary assets (stored as base64 text parts)
         run: |
-          sed -i 's/android:label="[^"]*"/android:label="پس‌فردا"/' android/app/src/main/AndroidManifest.xml
-          grep -q 'android:label="پس‌فردا"' android/app/src/main/AndroidManifest.xml
+          for f in assets/logo.png assets/mk.png assets/Vazir-Regular.ttf assets/Vazir-Medium.ttf assets/Vazir-Bold.ttf res/mipmap-mdpi/ic_launcher.png res/mipmap-hdpi/ic_launcher.png res/mipmap-xhdpi/ic_launcher.png res/mipmap-xxhdpi/ic_launcher.png res/mipmap-xxxhdpi/ic_launcher.png; do
+            cat "$f".b64.part* | base64 -d > "$f"
+            rm "$f".b64.part*
+          done
+      - run: flutter create --platforms=android --org ir.personal .
+      - run: |
+          sed -i 's/android:label="[^"]*"/android:label="پس فردا"/' android/app/src/main/AndroidManifest.xml
           rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          base64 -d assets/icon.png.b64 > assets/icon.png
-          python3 -m pip install --quiet pillow
-          python3 - <<'PY'
-          from PIL import Image
-          import os
-          icon = Image.open('assets/icon.png').convert('RGB')
-          sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
-          for density, size in sizes.items():
-              folder = f'android/app/src/main/res/mipmap-{density}'
-              os.makedirs(folder, exist_ok=True)
-              icon.resize((size, size)).save(f'{folder}/ic_launcher.png')
-          PY
+          cp -r res/* android/app/src/main/res/
+          rm -rf test
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
