@@ -1,6 +1,6 @@
-name: pasfarda
+name: taghvim
 publish_to: none
-version: 0.1.1+2
+version: 1.0.3+3
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
@@ -8,6 +8,12 @@ dependencies:
   flutter_localizations: {sdk: flutter}
   shamsi_date: ^1.1.1
   shared_preferences: ^2.3.0
-  google_fonts: ^6.2.1
 flutter:
   uses-material-design: true
+  assets: [assets/logo.png, assets/mk.png, assets/LICENSE]
+  fonts:
+    - family: Vazir
+      fonts:
+        - asset: assets/Vazir-Regular.ttf
+        - {asset: assets/Vazir-Medium.ttf, weight: 500}
+        - {asset: assets/Vazir-Bold.ttf, weight: 700}
