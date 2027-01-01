@@ -9,18 +9,11 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
-      - name: Decode binary assets (stored as base64 text parts)
-        run: |
-          for f in assets/logo.png assets/mk.png assets/Vazir-Regular.ttf assets/Vazir-Medium.ttf assets/Vazir-Bold.ttf res/mipmap-mdpi/ic_launcher.png res/mipmap-hdpi/ic_launcher.png res/mipmap-xhdpi/ic_launcher.png res/mipmap-xxhdpi/ic_launcher.png res/mipmap-xxxhdpi/ic_launcher.png; do
-            cat "$f".b64.part* | base64 -d > "$f"
-            rm "$f".b64.part*
-          done
-      - run: flutter create --platforms=android --org ir.personal .
-      - run: |
-          sed -i 's/android:label="[^"]*"/android:label="پس فردا"/' android/app/src/main/AndroidManifest.xml
-          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          cp -r res/* android/app/src/main/res/
-          rm -rf test
+      - run: flutter create --platforms=android --org ir.mkstudio .
+      - run: python3 ci/patch.py && rm -rf test
+      - run: if [ -n "$KEY" ]; then mkdir -p ~/.android; echo "$KEY" | base64 -d > ~/.android/debug.keystore; fi
+        env:
+          KEY: ${{ secrets.KEYSTORE_BASE64 }}
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
