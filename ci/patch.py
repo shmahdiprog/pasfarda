@@ -16,6 +16,6 @@ android {
 }
 dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }
 """)
-shutil.copytree('res','android/app/src/main/res',dirs_exist_ok=True)
+shutil.copytree('res','android/app/src/main/res',dirs_exist_ok=True,ignore=shutil.ignore_patterns('*.b64*'))
 d='android/app/src/main/kotlin/ir/mkstudio/pasfarda'
 os.makedirs(d,exist_ok=True); shutil.copy('ci/TodayWidget.kt',d)
