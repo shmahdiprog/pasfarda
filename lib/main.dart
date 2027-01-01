@@ -1,18 +1,20 @@
 import 'dart:async';
 import 'dart:ui';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:home_widget/home_widget.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const cats = [
-  ('کلاس', Color(0xFF8AB4FF), Icons.school_outlined),
-  ('مطالعه', Color(0xFFB7A1FF), Icons.menu_book_outlined),
-  ('قرار و تفریح', Color(0xFFFF8C9A), Icons.people_outline),
-  ('کار', Color(0xFF8BE3AA), Icons.check_circle_outline),
-  ('رویداد', Color(0xFFFFB882), Icons.star_outline),
-];
+const palette = [0xFF8AB4FF, 0xFFB7A1FF, 0xFFFF8C9A, 0xFF8BE3AA, 0xFFFFB882, 0xFF7EDFD0, 0xFFE4EC98, 0xFFFFD98A, 0xFFF5A6D7, 0xFFD79BEA, 0xFF7FD0F5, 0xFFB4BDD0, 0xFF5C7CFF, 0xFFFF6B6B, 0xFF4ECB71, 0xFFC9A27E];
+const iconSet = [Icons.school_outlined, Icons.menu_book_outlined, Icons.people_outline, Icons.check_circle_outline, Icons.star_outline, Icons.fitness_center, Icons.work_outline, Icons.home_outlined, Icons.restaurant, Icons.local_cafe_outlined, Icons.movie_outlined, Icons.sports_soccer, Icons.sports_esports_outlined, Icons.music_note, Icons.flight, Icons.directions_car_outlined, Icons.shopping_bag_outlined, Icons.medical_services_outlined, Icons.favorite_outline, Icons.pets, Icons.code, Icons.brush_outlined, Icons.science_outlined, Icons.calculate_outlined, Icons.translate, Icons.bedtime_outlined, Icons.cake_outlined, Icons.phone_outlined, Icons.attach_money, Icons.self_improvement];
+List<List<dynamic>> catData = [['کلاس', palette[0], 0], ['مطالعه', palette[1], 1], ['قرار و تفریح', palette[2], 2], ['کار', palette[3], 3], ['رویداد', palette[4], 4]];
+List<(String, Color, IconData)> get cats => [for (final c in catData) (c[0] as String, Color(c[1] as int), iconSet[c[2] as int])];
+final notes = FlutterLocalNotificationsPlugin();
+
 const weekDays = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 
 String digits(Object v, int zero) => '$v'.replaceAllMapped(
@@ -65,11 +67,11 @@ Widget studio(double width) => Column(mainAxisSize: MainAxisSize.min, children: 
 Widget brand(double size) => Column(mainAxisSize: MainAxisSize.min, children: [
       ClipRRect(borderRadius: BorderRadius.circular(size / 4), child: Image.asset('assets/logo.png', width: size, height: size)),
       const SizedBox(height: 16),
-      const Text('پس فردا', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
+      const Text('PASFARDA', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
     ]);
 
 void main() => runApp(MaterialApp(
-      title: 'پس فردا',
+      title: 'PASFARDA',
       debugShowCheckedModeBanner: false,
       locale: const Locale('fa'),
       supportedLocales: const [Locale('fa')],
@@ -156,6 +158,15 @@ class _HomeState extends State<Home> {
   bool ready = false;
   int view = 0; // هفته، روز، ماه، سال، برنامه
   DateTime sel = DateTime.now();
+  DateTime? shown; // ماهی که هنگام اسکرول دیده می‌شود
+  int weeks = 8, jump = 0;
+
+  void goTo(DateTime d) => setState(() {
+        sel = d;
+        shown = null;
+        weeks = 8;
+        jump++;
+      });
   DateTime get week => addDays(sel, -((sel.weekday + 1) % 7));
   static const views = ['هفته', 'روز', 'ماه', 'سال', 'برنامه', 'آمار'];
 
@@ -164,7 +175,10 @@ class _HomeState extends State<Home> {
     super.initState();
     SharedPreferences.getInstance().then((p) => setState(() {
           items = List<Map<String, dynamic>>.from(jsonDecode(p.getString('items') ?? '[]'));
+          final c = p.getString('cats');
+          if (c != null) catData = List<List<dynamic>>.from(jsonDecode(c));
           ready = true;
+          startNotes();
         }));
   }
 
@@ -172,6 +186,39 @@ class _HomeState extends State<Home> {
     setState(() {});
     final p = await SharedPreferences.getInstance();
     await p.setString('items', jsonEncode(items));
+    await p.setString('cats', jsonEncode(catData));
+    await sync();
+  }
+
+  Future<void> startNotes() async {
+    await notes.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+    await notes.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
+    await sync();
+  }
+
+  // یادآوری‌های ۳۰ روز آینده و متن ویجت
+  Future<void> sync() async {
+    await notes.cancelAll();
+    final now = DateTime.now();
+    final days = <String, String>{};
+    var id = 0;
+    for (var i = 0; i < 31; i++) {
+      final d = addDays(now, i);
+      final list = on(d);
+      days[key(d)] = list.map((e) => '${clock(e['start'])}  ${e['title']}').take(6).join('\n');
+      for (final e in list) {
+        final before = e['remind'] as int?;
+        if (before == null || id >= 200) continue;
+        final at = DateTime(d.year, d.month, d.day, 0, (e['start'] as int) - before);
+        if (!at.isAfter(now)) continue;
+        await notes.zonedSchedule(id++, e['title'], 'ساعت ${clock(e['start'])}  ${e['place']}', tz.TZDateTime.from(at, tz.UTC),
+            const NotificationDetails(android: AndroidNotificationDetails('remind', 'یادآوری‌ها', importance: Importance.max, priority: Priority.high)),
+            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+            uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime);
+      }
+    }
+    await HomeWidget.saveWidgetData<String>('days', jsonEncode(days));
+    await HomeWidget.updateWidget(androidName: 'TodayWidget');
   }
 
   bool occurs(Map<String, dynamic> e, DateTime d) {
@@ -188,6 +235,7 @@ class _HomeState extends State<Home> {
     final place = TextEditingController(text: old?['place']);
     int cat = old?['cat'] ?? preset, stars = old?['stars'] ?? 3, weeks = old?['weeks'] ?? 1;
     int start = old?['start'] ?? 480, end = old?['end'] ?? 600;
+    final remind = TextEditingController(text: old?['remind']?.toString() ?? '');
     var first = old == null ? day : DateTime.parse(old['date']);
     await showModalBottomSheet(
       context: context,
@@ -238,6 +286,7 @@ class _HomeState extends State<Home> {
               if (!valid) const Text('شروع از ساعت ۸ و پایان بعد از شروع باشد', style: muted),
               gap,
               line('مکان', input(place, 'اختیاری')),
+              line('یادآوری (دقیقه قبل)', TextField(controller: remind, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'خالی = بدون آلارم', border: InputBorder.none))),
               line('اهمیت', Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                 for (var i = 1; i <= 5; i++)
                   GestureDetector(
@@ -255,6 +304,7 @@ class _HomeState extends State<Home> {
                       'title': title.text.trim().isEmpty ? cats[cat].$1 : title.text.trim(),
                       'place': place.text.trim(), 'cat': cat, 'stars': stars, 'weeks': weeks,
                       'start': start, 'end': end, 'date': first.toIso8601String(),
+                      'remind': int.tryParse(remind.text.trim().replaceAllMapped(RegExp('[۰-۹]'), (m) => '${m[0]!.codeUnitAt(0) - 0x06F0}')),
                     });
                     if (old == null) items.add(e);
                     save();
@@ -277,7 +327,7 @@ class _HomeState extends State<Home> {
                 padding: const EdgeInsets.all(20),
                 child: Material(
                   type: MaterialType.transparency,
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: tap(const Text('برنامه‌ی ترم'), () {
@@ -291,7 +341,7 @@ class _HomeState extends State<Home> {
                             Navigator.pop(ctx);
                             edit(day, null, i);
                           }, color: cats[i].$2, h: 52, w: 210)),
-                  ]),
+                  ])),
                 ),
               ),
             ),
@@ -329,17 +379,17 @@ class _HomeState extends State<Home> {
     );
   }
 
-  void move(int n) => setState(() {
-        final j = Jalali.fromDateTime(sel);
-        if (view == 2) {
-          final m = j.year * 12 + j.month - 1 + n;
-          sel = Jalali(m ~/ 12, m % 12 + 1, 1).toDateTime();
-        } else if (view == 3) {
-          sel = Jalali(j.year + n, 1, 1).toDateTime();
-        } else {
-          sel = addDays(sel, n * (view == 0 ? 7 : view == 1 ? 1 : 30));
-        }
-      });
+  void move(int n) {
+    final j = Jalali.fromDateTime(view == 0 ? (shown ?? sel) : sel);
+    if (view == 0 || view == 2) {
+      final m = j.year * 12 + j.month - 1 + n;
+      goTo(Jalali(m ~/ 12, m % 12 + 1, 1).toDateTime());
+    } else if (view == 3) {
+      goTo(Jalali(j.year + n, 1, 1).toDateTime());
+    } else {
+      goTo(addDays(sel, n * (view == 1 ? 1 : view == 5 ? 7 : 30)));
+    }
+  }
 
   void actions(Map<String, dynamic> e, DateTime d) {
     final done = (e['done'] as List).contains(key(d));
@@ -489,17 +539,33 @@ class _HomeState extends State<Home> {
   }
 
   Widget weekView() {
-    final days = List.generate(7, (i) => addDays(week, i));
+    final days = List.generate(weeks * 7, (i) => addDays(week, i));
     final today = key(DateTime.now());
     const red = Color(0xFFFF8A94);
     return LayoutBuilder(builder: (context, size) {
       final h = ((size.maxHeight - 22) / 7).clamp(64.0, 100.0);
       final hour = (size.maxWidth - 56) / 8;
-      return SingleChildScrollView(
+      final block = 22 + 7 * h;
+      return NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n.metrics.axis != Axis.vertical) return false;
+          final top = addDays(week, (n.metrics.pixels ~/ block) * 7 + 6);
+          final month = Jalali.fromDateTime(top).month;
+          final more = n.metrics.extentAfter < block;
+          if (more || month != Jalali.fromDateTime(shown ?? sel).month) {
+            setState(() {
+              shown = top;
+              if (more) weeks += 6;
+            });
+          }
+          return false;
+        },
+        child: SingleChildScrollView(
+        key: ValueKey(jump),
         child: Stack(children: [
           Column(children: [
-            const SizedBox(height: 22),
-            for (var i = 0; i < 7; i++)
+            for (var i = 0; i < days.length; i++) ...[
+              if (i % 7 == 0) const SizedBox(height: 22),
               Container(
                 height: h - 5,
                 margin: const EdgeInsets.only(bottom: 5),
@@ -507,20 +573,22 @@ class _HomeState extends State<Home> {
                     borderRadius: BorderRadius.circular(20),
                     color: key(days[i]) == today
                         ? const Color(0x1F3B7BFF)
-                        : i == 6 ? const Color(0x21FF8A94) : i == 5 ? const Color(0x11FF8A94) : const Color(0x08FFFFFF),
+                        : i % 7 == 6 ? const Color(0x21FF8A94) : i % 7 == 5 ? const Color(0x11FF8A94) : const Color(0x08FFFFFF),
                     border: Border.all(color: key(days[i]) == today ? const Color(0x8C78A0FF) : const Color(0x0DFFFFFF))),
               ),
+            ],
           ]),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(
               width: 56,
               child: Column(children: [
-                const SizedBox(height: 22),
-                for (var i = 0; i < 7; i++)
+                for (var i = 0; i < days.length; i++) ...[
+                  if (i % 7 == 0) const SizedBox(height: 22),
                   GestureDetector(
                     onTap: () => setState(() {
                       sel = days[i];
                       view = 1;
+                      shown = null;
                     }),
                     child: SizedBox(
                       height: h,
@@ -528,13 +596,16 @@ class _HomeState extends State<Home> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Column(children: [
-                          Text(weekDays[i], style: TextStyle(fontSize: 10, color: i > 4 ? red : null)),
-                          Text(fa(Jalali.fromDateTime(days[i]).day), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: i > 4 ? red : null)),
+                          Text(weekDays[i % 7], style: TextStyle(fontSize: 10, color: i % 7 > 4 ? red : null)),
+                          if (Jalali.fromDateTime(days[i]).day == 1)
+                            Text(Jalali.fromDateTime(days[i]).formatter.mN, style: const TextStyle(fontSize: 10, color: violet)),
+                          Text(fa(Jalali.fromDateTime(days[i]).day), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: i % 7 > 4 ? red : null)),
                           Text('${digits(hijriDay(days[i]), 0x0660)}   ${days[i].day}', style: muted.copyWith(fontSize: 10)),
                         ]),
                       ),
                     ),
                   ),
+                ],
               ]),
             ),
             Expanded(
@@ -543,21 +614,23 @@ class _HomeState extends State<Home> {
                 child: SizedBox(
                   width: hour * 16,
                   child: Column(children: [
-                    SizedBox(height: 22, child: Row(children: [for (var t = 8; t < 24; t++) SizedBox(width: hour, child: Text(fa(t), style: muted))])),
-                    for (var i = 0; i < 7; i++)
+                    for (var i = 0; i < days.length; i++) ...[
+                      if (i % 7 == 0) SizedBox(height: 22, child: Row(children: [for (var t = 8; t < 24; t++) SizedBox(width: hour, child: Text(fa(t), style: muted))])),
                       SizedBox(
                         height: h,
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 5),
-                          child: Stack(children: [for (final e in on(days[i])) block(e, days[i], hour)]),
+                          child: Stack(children: [for (final e in on(days[i])) this.block(e, days[i], hour)]),
                         ),
                       ),
+                    ],
                   ]),
                 ),
               ),
             ),
           ]),
         ]),
+        ),
       );
     });
   }
@@ -709,13 +782,11 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    final g = view == 0 || view == 5 ? week : sel;
+    final g = view == 0 ? (shown ?? sel) : view == 5 ? week : sel;
     final j = Jalali.fromDateTime(g);
     const hm = ['محرم', 'صفر', 'ربیع‌الاول', 'ربیع‌الثانی', 'جمادی‌الاول', 'جمادی‌الثانی', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذی‌القعده', 'ذی‌الحجه'];
     const gm = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    final now = DateTime.now();
-    final thisWeek = List.generate(7, (i) => key(addDays(week, i))).contains(key(now));
-    final addDay = view == 0 ? (thisWeek ? now : week) : sel;
+    final addDay = sel;
     final body = switch (view) {
       0 => weekView(),
       1 => dayView(),
@@ -729,10 +800,15 @@ class _HomeState extends State<Home> {
         child: InkWell(
             borderRadius: BorderRadius.circular(24),
             onTap: () {
-              if (v < 0) {
+              if (v == -2) {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const Categories())).then((_) => save());
+              } else if (v < 0) {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const About()));
               } else {
-                setState(() => view = v);
+                setState(() {
+      view = v;
+      shown = null;
+    });
               }
             },
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -754,13 +830,17 @@ class _HomeState extends State<Home> {
                 arrow(Icons.arrow_back_ios, -1),
                 arrow(Icons.arrow_forward_ios, 1),
                 PopupMenuButton<int>(
-                  onSelected: (v) => setState(() => view = v),
+                  onSelected: (v) => setState(() {
+      view = v;
+      shown = null;
+    }),
                   itemBuilder: (_) => [for (var i = 0; i < 6; i++) PopupMenuItem(value: i, child: Text(views[i]))],
                   child: Container(height: 44, padding: const EdgeInsets.symmetric(horizontal: 14), decoration: glass(violet, 22), child: Center(widthFactor: 1, child: Text('${views[view]} ▾'))),
                 ),
               ]),
               const SizedBox(height: 10),
-              FittedBox(
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
                 child: Row(children: [
                   for (final c in cats) ...[
                     Container(width: 12, height: 12, decoration: BoxDecoration(shape: BoxShape.circle, color: c.$2)),
@@ -788,13 +868,14 @@ class _HomeState extends State<Home> {
                         nav('هفته', Icons.calendar_view_week_outlined, 0),
                         nav('برنامه', Icons.list_rounded, 4),
                         nav('آمار', Icons.bar_chart_rounded, 5),
+                        nav('دسته‌ها', Icons.palette_outlined, -2),
                         nav('درباره', Icons.info_outline, -1),
                       ])),
                 ),
               ),
             ),
           ),
-          PositionedDirectional(end: 12, bottom: 82, child: tap(const Text('امروز', style: TextStyle(fontSize: 12)), () => setState(() => sel = DateTime.now()), h: 42, w: 62)),
+          PositionedDirectional(end: 12, bottom: 82, child: tap(const Text('امروز', style: TextStyle(fontSize: 12)), () => goTo(DateTime.now()), h: 42, w: 62)),
           PositionedDirectional(end: 13, bottom: 12, child: tap(const Icon(Icons.add, size: 30), () => addMenu(addDay), color: const Color(0xFF6A7CFF), h: 60, w: 60, r: 30)),
         ]),
       ),
@@ -950,4 +1031,70 @@ Future<DateTime?> pickJalali(BuildContext context, DateTime initial) {
               ),
             );
           }));
+}
+
+class Categories extends StatefulWidget {
+  const Categories({super.key});
+  @override
+  State<Categories> createState() => _CategoriesState();
+}
+
+class _CategoriesState extends State<Categories> {
+  Future<void> editCat([int? i]) async {
+    final name = TextEditingController(text: i == null ? '' : catData[i][0]);
+    int color = i == null ? palette[5] : catData[i][1], icon = i == null ? 5 : catData[i][2];
+    await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, set) => Padding(
+                  padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+                  child: SingleChildScrollView(
+                    child: Column(children: [
+                      TextField(controller: name, decoration: const InputDecoration(labelText: 'نام دسته')),
+                      const SizedBox(height: 16),
+                      Wrap(spacing: 10, runSpacing: 10, children: [
+                        for (final c in palette)
+                          GestureDetector(
+                              onTap: () => set(() => color = c),
+                              child: CircleAvatar(radius: 17, backgroundColor: Color(c), child: c == color ? const Icon(Icons.check, color: Colors.black) : null))
+                      ]),
+                      const SizedBox(height: 16),
+                      Wrap(children: [
+                        for (var n = 0; n < iconSet.length; n++)
+                          IconButton(onPressed: () => set(() => icon = n), icon: Icon(iconSet[n], color: n == icon ? Color(color) : Colors.white54))
+                      ]),
+                      const SizedBox(height: 12),
+                      tap(const Text('ذخیره'), () {
+                        if (name.text.trim().isEmpty) return;
+                        final row = [name.text.trim(), color, icon];
+                        setState(() {
+                          if (i == null) {
+                            catData.add(row);
+                          } else {
+                            catData[i] = row;
+                          }
+                        });
+                        Navigator.pop(ctx);
+                      }, color: Color(color)),
+                    ]),
+                  ),
+                )));
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+      decoration: background,
+      child: Scaffold(
+          appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('دسته‌ها')),
+          body: SafeArea(
+              child: ListView(padding: const EdgeInsets.all(16), children: [
+            for (var i = 0; i < cats.length; i++)
+              Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: glass(cats[i].$2),
+                  child: ListTile(leading: Icon(cats[i].$3, color: cats[i].$2), title: Text(cats[i].$1), trailing: const Icon(Icons.edit_outlined), onTap: () => editCat(i))),
+            tap(const Text('+ دسته‌ی جدید'), () => editCat()),
+          ]))));
 }
